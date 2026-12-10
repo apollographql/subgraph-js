@@ -157,6 +157,28 @@ function findQueryRootName(document: DocumentNode): string {
 }
 
 /**
+ * Whether the document declares its root operation types without a query root.
+ * graphql-js only reads roots from the schema definition once one exists, so
+ * the synthesized query root would otherwise go unused.
+ */
+function declaresRootsWithoutQuery(document: DocumentNode): boolean {
+  let declaresRoots = false;
+  for (const definition of document.definitions) {
+    if (
+      definition.kind !== Kind.SCHEMA_DEFINITION &&
+      definition.kind !== Kind.SCHEMA_EXTENSION
+    ) {
+      continue;
+    }
+    for (const operationType of definition.operationTypes ?? []) {
+      if (operationType.operation === 'query') return false;
+      declaresRoots = true;
+    }
+  }
+  return declaresRoots;
+}
+
+/**
  * Object types the router may resolve through `_entities`: those carrying a
  * `@key`, plus those implementing an interface that carries one.
  */
@@ -249,11 +271,13 @@ function collectDefinedNames(
 function federationMachinery({
   queryRootName,
   queryTypeIsDefined,
+  addQueryRoot,
   entityTypeNames,
   alreadyDefined,
 }: {
   queryRootName: string;
   queryTypeIsDefined: boolean;
+  addQueryRoot: boolean;
   entityTypeNames: string[];
   alreadyDefined: Set<string>;
 }): DefinitionNode[] {
@@ -284,6 +308,9 @@ function federationMachinery({
       '\n',
     )}\n}`,
   );
+  if (addQueryRoot) {
+    parts.push(`extend schema {\n  query: ${queryRootName}\n}`);
+  }
 
   return [...parse(parts.join('\n\n'), { noLocation: true }).definitions];
 }
@@ -376,6 +403,7 @@ function buildSubgraph(inputDocument: DocumentNode): Subgraph {
     queryTypeIsDefined:
       definedTypes.has(queryRootName) ||
       synthesizedDefinitions.some((d) => d.name.value === queryRootName),
+    addQueryRoot: declaresRootsWithoutQuery(userDocument),
     entityTypeNames,
     alreadyDefined: definedTypes,
   });

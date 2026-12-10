@@ -43,6 +43,24 @@ describe('federation machinery', () => {
     ]);
   });
 
+  it('adds the query root to a schema definition that has none', async () => {
+    const schema = buildSubgraphSchema(
+      parse(`
+        ${fed2()}
+        schema { mutation: Mutation }
+        type Mutation { x: Boolean }
+        type Product @key(fields: "id") { id: ID! }
+      `),
+    );
+
+    expect(schema.getMutationType()!.name).toBe('Mutation');
+    expect(Object.keys(schema.getQueryType()!.getFields())).toEqual([
+      '_entities',
+      '_service',
+    ]);
+    expect(await serviceSdl(schema)).toContain('query: Query');
+  });
+
   it('honours a renamed query root', () => {
     const schema = buildSubgraphSchema(
       parse(`
