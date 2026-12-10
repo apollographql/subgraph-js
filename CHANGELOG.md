@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.17.1
+
+### Patch Changes
+
+- [#34](https://github.com/apollographql/subgraph-js/pull/34) [`6f69c6e`](https://github.com/apollographql/subgraph-js/commit/6f69c6e8def81fda50ed092fdfc873aa3128c73d) Thanks [@dariuszkuc](https://github.com/dariuszkuc)! - Fix `buildSubgraphSchema` throwing `Query root type must be provided.` when the type definitions declare a `schema` block without a `query` operation, such as `schema { mutation: Mutation }` in a mutation-only subgraph. The synthesized `Query` root, which holds `_service` and, when the subgraph has entities, `_entities`, is now added to the schema definition as `query: Query`. ([#32](https://github.com/apollographql/subgraph-js/issues/32))
+
 ## 2.17.0
 
 ### Minor Changes
