@@ -9,18 +9,14 @@ the closest thing to a real integration test this library has: `_service { sdl }
 has to be something composition accepts, and entity resolution has to work
 through an actual router.
 
-`schema.graphql` and the fixture data in `src/data.ts` are fixed by the suite —
-it asserts on the values — so they mirror the reference implementations, and
+`schema.graphql` and the fixture data in `src/data.ts` are fixed by the suite,
+which asserts on the values, so they mirror the reference implementations, and
 `federation-jvm`'s in particular.
 
 ## Running
 
-Containers are run with [podman](https://podman.io). The suite calls
-`docker compose` directly, with no way to configure the binary, so
-[`scripts/docker`](./scripts/docker) forwards those calls to podman — the compose
-format and subcommands are the same. The `compatibility` script puts that
-directory on `PATH`; nothing else is needed, and no docker installation is
-involved.
+The suite runs the subgraphs and router with `docker compose`, so it needs
+Docker running.
 
 ```sh
 npm install          # from the repository root
@@ -28,11 +24,7 @@ npm run build        # build the library
 npm run compatibility --workspace @apollo/subgraph-compatibility
 ```
 
-Make sure a podman machine is running first (`podman machine start` on macOS).
 Results are written to `results.md`.
-
-To run under docker instead, drop the `PATH=` prefix from the `compatibility`
-script; `compose.yaml` and the `Dockerfile` are the same either way.
 
 ### Running the subgraph outside a container
 

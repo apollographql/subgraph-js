@@ -4,12 +4,12 @@ import { ApolloServer } from '@apollo/server';
 import { startStandaloneServer } from '@apollo/server/standalone';
 import { buildSubgraphSchema } from '@apollo/subgraph';
 import { parse } from 'graphql';
-import { resolvers } from './resolvers';
+import { resolvers } from './resolvers.js';
 
 const PORT = Number(process.env.PORT ?? 4001);
 
 const typeDefs = parse(
-  readFileSync(join(__dirname, '..', 'schema.graphql'), 'utf-8'),
+  readFileSync(join(import.meta.dirname, '..', 'schema.graphql'), 'utf-8'),
 );
 
 async function main() {

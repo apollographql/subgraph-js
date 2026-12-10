@@ -25,15 +25,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # The root devDependency is graphql v16 so that the compatibility suite in
-      # compatibility/ (which runs this package inside Apollo Server v5, a
-      # graphql v16 consumer) uses a single copy of graphql. The library also
-      # supports graphql v17, so swap it in here to run the unit tests against
-      # it. Note that this only covers the unit tests, typecheck and build: the
-      # compatibility suite itself still runs only on v16 (see
-      # compatibility.yml) until an Apollo Server release accepts graphql v17.
+      # The root devDependency is graphql v17 so that the compatibility suite in
+      # compatibility/ (which runs this package inside Apollo Server v6, a
+      # graphql v17 consumer) uses a single copy of graphql. The library also
+      # supports graphql v16, so swap it in here to run the unit tests against
+      # it. This only covers the unit tests, typecheck and build: the
+      # compatibility suite itself runs only on v17 (see compatibility.yml).
       - name: Use graphql ${{ matrix.graphql-version }}
-        if: matrix.graphql-version != '16'
+        if: matrix.graphql-version != '17'
         run: npm install --no-save graphql@${{ matrix.graphql-version }}
 
       - name: Check formatting

@@ -8,7 +8,7 @@ import {
   productBySkuAndPackage,
   productBySkuAndVariation,
   productResearchByCaseNumber,
-} from './data';
+} from './data.js';
 
 /** A `Product` key: `id`, `sku package`, or `sku variation { id }`. */
 type ProductReference = {
