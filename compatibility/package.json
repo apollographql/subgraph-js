@@ -2,6 +2,7 @@
   "name": "@apollo/subgraph-compatibility",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "Runs the Apollo Federation subgraph compatibility suite against @apollo/subgraph",
   "main": "dist/index.js",
   "scripts": {
@@ -12,8 +13,8 @@
     "compatibility:local": "fedtest pm2 --endpoint http://localhost:4001 --schema schema.graphql --failOnRequired --failOnWarning"
   },
   "dependencies": {
-    "@apollo/server": "^5.0.0",
-    "graphql": "^16.11.0",
+    "@apollo/server": "^6.0.0",
+    "graphql": "^17.1.0",
     "graphql-tag": "^2.12.6"
   },
   "devDependencies": {
