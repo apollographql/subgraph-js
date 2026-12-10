@@ -139,21 +139,20 @@ function definitionName(definition: DefinitionNode): string | undefined {
   return 'name' in definition ? definition.name?.value : undefined;
 }
 
-/** Query root type name, honouring a `schema { query: ... }` declaration. */
-function findQueryRootName(document: DocumentNode): string {
+/** Root operation types the schema definition and its extensions declare. */
+function declaredRootTypes(document: DocumentNode): Map<string, string> {
+  const roots = new Map<string, string>();
   for (const definition of document.definitions) {
     if (
-      definition.kind !== Kind.SCHEMA_DEFINITION &&
-      definition.kind !== Kind.SCHEMA_EXTENSION
+      definition.kind === Kind.SCHEMA_DEFINITION ||
+      definition.kind === Kind.SCHEMA_EXTENSION
     ) {
-      continue;
-    }
-    for (const operationType of definition.operationTypes ?? []) {
-      if (operationType.operation === 'query')
-        return operationType.type.name.value;
+      for (const { operation, type } of definition.operationTypes ?? []) {
+        roots.set(operation, type.name.value);
+      }
     }
   }
-  return 'Query';
+  return roots;
 }
 
 /**
@@ -249,11 +248,13 @@ function collectDefinedNames(
 function federationMachinery({
   queryRootName,
   queryTypeIsDefined,
+  addQueryRoot,
   entityTypeNames,
   alreadyDefined,
 }: {
   queryRootName: string;
   queryTypeIsDefined: boolean;
+  addQueryRoot: boolean;
   entityTypeNames: string[];
   alreadyDefined: Set<string>;
 }): DefinitionNode[] {
@@ -284,6 +285,9 @@ function federationMachinery({
       '\n',
     )}\n}`,
   );
+  if (addQueryRoot) {
+    parts.push(`extend schema {\n  query: ${queryRootName}\n}`);
+  }
 
   return [...parse(parts.join('\n\n'), { noLocation: true }).definitions];
 }
@@ -368,7 +372,8 @@ function buildSubgraph(inputDocument: DocumentNode): Subgraph {
     : 'key';
 
   const synthesizedDefinitions = synthesizeMissingDefinitions(userDocument);
-  const queryRootName = findQueryRootName(userDocument);
+  const declaredRoots = declaredRootTypes(userDocument);
+  const queryRootName = declaredRoots.get('query') ?? 'Query';
   const entityTypeNames = findEntityTypeNames(userDocument, keyDirectiveName);
 
   const machineryDefinitions = federationMachinery({
@@ -376,6 +381,8 @@ function buildSubgraph(inputDocument: DocumentNode): Subgraph {
     queryTypeIsDefined:
       definedTypes.has(queryRootName) ||
       synthesizedDefinitions.some((d) => d.name.value === queryRootName),
+    // graphql-js reads roots only from the schema definition once one exists.
+    addQueryRoot: declaredRoots.size > 0 && !declaredRoots.has('query'),
     entityTypeNames,
     alreadyDefined: definedTypes,
   });
