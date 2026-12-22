@@ -371,16 +371,18 @@ function buildSubgraph(inputDocument: DocumentNode): Subgraph {
     ? linkedDirectiveName(link.imports, link.namespace, 'key')
     : 'key';
 
-  const synthesizedDefinitions = synthesizeMissingDefinitions(userDocument);
   const declaredRoots = declaredRootTypes(userDocument);
   const queryRootName = declaredRoots.get('query') ?? 'Query';
   const entityTypeNames = findEntityTypeNames(userDocument, keyDirectiveName);
 
+  // The federation machinery defines the query root when the user does not.
+  const synthesizedDefinitions = synthesizeMissingDefinitions(
+    userDocument,
+  ).filter((definition) => definition.name.value !== queryRootName);
+
   const machineryDefinitions = federationMachinery({
     queryRootName,
-    queryTypeIsDefined:
-      definedTypes.has(queryRootName) ||
-      synthesizedDefinitions.some((d) => d.name.value === queryRootName),
+    queryTypeIsDefined: definedTypes.has(queryRootName),
     // graphql-js reads roots only from the schema definition once one exists.
     addQueryRoot: declaredRoots.size > 0 && !declaredRoots.has('query'),
     entityTypeNames,
@@ -417,21 +419,19 @@ function buildSubgraph(inputDocument: DocumentNode): Subgraph {
   // Synthesized definitions are always left out. Publishing them would make this
   // subgraph appear to define types it only extends, which hides composition's
   // error for a type that no subgraph defines.
-  const serviceSdl = () => {
-    if (!isFederation2) {
-      return printDefinitions(
-        withoutFederationElements(
-          userDocument.definitions,
-          federationElementNames,
-        ),
-      );
-    }
-    return printDefinitions([
-      ...userDocument.definitions,
-      ...injectedSpecDefinitions,
-      ...(connectLink ? [] : machineryDefinitions),
-    ]);
-  };
+  const serviceSdl = () =>
+    printDefinitions(
+      isFederation2
+        ? [
+            ...userDocument.definitions,
+            ...injectedSpecDefinitions,
+            ...(connectLink ? [] : machineryDefinitions),
+          ]
+        : withoutFederationElements(
+            userDocument.definitions,
+            federationElementNames,
+          ),
+    );
 
   return {
     document,

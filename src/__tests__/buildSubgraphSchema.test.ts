@@ -1,4 +1,10 @@
-import { GraphQLObjectType, GraphQLUnionType, graphql, parse } from 'graphql';
+import {
+  GraphQLObjectType,
+  GraphQLUnionType,
+  buildSchema,
+  graphql,
+  parse,
+} from 'graphql';
 import gql from 'graphql-tag';
 import { buildSubgraphSchema } from '../buildSubgraphSchema';
 import {
@@ -587,18 +593,26 @@ describe('types that are only extended', () => {
       expect(schema.getType('Item')).toBeInstanceOf(GraphQLObjectType);
 
       const published = await serviceSdl(schema);
-      for (const name of [
-        'Query',
-        'Item',
-        'Node',
-        'Result',
-        'Kind',
-        'Filter',
-        'Date',
-      ]) {
+      for (const name of ['Item', 'Node', 'Result', 'Kind', 'Filter', 'Date']) {
         expect(published).toMatch(new RegExp(`^extend \\w+ ${name}\\b`, 'm'));
         expect(published).not.toMatch(new RegExp(`^\\w+ ${name}\\b`, 'm'));
       }
+    },
+  );
+
+  it.each([
+    ['Query', 'extend type Query { a: Int }'],
+    ['Root', 'schema { query: Root } extend type Root { a: Int }'],
+  ])(
+    'define the %s root with the federation fields',
+    async (rootName, typeDefs) => {
+      const schema = buildSubgraphSchema(parse(`${fed2()} ${typeDefs}`));
+
+      const published = await serviceSdl(schema);
+      expect(published).toMatch(new RegExp(`^type ${rootName} \\{`, 'm'));
+      expect(
+        Object.keys(buildSchema(published).getQueryType()!.getFields()).sort(),
+      ).toEqual(['_service', 'a']);
     },
   );
 
