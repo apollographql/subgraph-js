@@ -574,7 +574,6 @@ describe('types that are only extended', () => {
     extend union Result = Item
     extend enum Kind { A }
     extend input Filter { kind: Kind }
-    extend scalar Date @specifiedBy(url: "https://example.com/date")
   `;
 
   it.each([
@@ -593,7 +592,7 @@ describe('types that are only extended', () => {
       expect(schema.getType('Item')).toBeInstanceOf(GraphQLObjectType);
 
       const published = await serviceSdl(schema);
-      for (const name of ['Item', 'Node', 'Result', 'Kind', 'Filter', 'Date']) {
+      for (const name of ['Item', 'Node', 'Result', 'Kind', 'Filter']) {
         expect(published).toMatch(new RegExp(`^extend \\w+ ${name}\\b`, 'm'));
         expect(published).not.toMatch(new RegExp(`^\\w+ ${name}\\b`, 'm'));
       }
@@ -608,7 +607,7 @@ describe('types that are only extended', () => {
       `${fed2('v2.12')}
       extend schema @link(url: "https://specs.apollo.dev/connect/v0.3", import: ["@connect"])`,
     ],
-  ])('and are root types (%s)', (_name, links) => {
+  ])('and are root types or scalars (%s)', (_name, links) => {
     it.each([
       ['Query', 'extend type Query { a: Int }'],
       ['Mutation', 'type Query { a: Int } extend type Mutation { b: Int }'],
@@ -618,14 +617,18 @@ describe('types that are only extended', () => {
       ],
       ['Root', 'schema { query: Root } extend type Root { a: Int }'],
       [
+        'Date',
+        'type Query { a: Date } extend scalar Date @specifiedBy(url: "https://example.com/date")',
+      ],
+      [
         'Changes',
         'extend schema { mutation: Changes } type Query { a: Int } extend type Changes { b: Int }',
       ],
-    ])('define %s in _service { sdl }', async (rootName, typeDefs) => {
+    ])('define %s in _service { sdl }', async (name, typeDefs) => {
       const schema = buildSubgraphSchema(parse(`${links} ${typeDefs}`));
 
       const published = await serviceSdl(schema);
-      expect(published).toMatch(new RegExp(`^type ${rootName}$`, 'm'));
+      expect(published).toMatch(new RegExp(`^(type|scalar) ${name}$`, 'm'));
       expect(() => buildSchema(published)).not.toThrow();
     });
   });

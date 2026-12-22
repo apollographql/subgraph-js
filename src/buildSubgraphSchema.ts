@@ -398,8 +398,10 @@ function buildSubgraph(inputDocument: DocumentNode): Subgraph {
 
   const synthesizedDefinitions = synthesizeMissingDefinitions(userDocument);
   const rootTypeNames = findRootTypeNames(userDocument, declaredRoots);
-  const synthesizedRootDefinitions = synthesizedDefinitions.filter(
-    (definition) => rootTypeNames.has(definition.name.value),
+  const publishedSynthesizedDefinitions = synthesizedDefinitions.filter(
+    (definition) =>
+      definition.kind === Kind.SCALAR_TYPE_DEFINITION ||
+      rootTypeNames.has(definition.name.value),
   );
 
   const machineryDefinitions = federationMachinery({
@@ -440,13 +442,15 @@ function buildSubgraph(inputDocument: DocumentNode): Subgraph {
   // `_service` / `_entities` machinery: composition requires every field of it
   // to be resolved by a connector and rejects unions such as `_Entity`.
   //
-  // Synthesized definitions are left out, except for root types. Publishing them
-  // would make this subgraph appear to define types it only extends, which hides
-  // composition's error for a type that no subgraph defines. Composition does not
-  // require a definition for root types, but graphql-js does to build the SDL.
+  // Synthesized definitions are left out, except for root types and scalars.
+  // Publishing them would make this subgraph appear to define types it only
+  // extends, which hides composition's error for a type that no subgraph defines.
+  // Composition does not require a definition for root types, but graphql-js does
+  // to build the SDL. A scalar has no contents to be missing, so an empty
+  // definition is a complete one.
   const publishedDefinitions = [
     ...userDocument.definitions,
-    ...synthesizedRootDefinitions,
+    ...publishedSynthesizedDefinitions,
   ];
   const serviceSdl = () =>
     printDefinitions(
