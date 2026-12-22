@@ -155,6 +155,27 @@ function declaredRootTypes(document: DocumentNode): Map<string, string> {
   return roots;
 }
 
+/** Names of the root types, including the defaults graphql-js falls back to. */
+function findRootTypeNames(
+  document: DocumentNode,
+  declaredRoots: Map<string, string>,
+): Set<string> {
+  // graphql-js only falls back to the default names without a schema definition.
+  const hasSchemaDefinition = document.definitions.some(
+    (definition) => definition.kind === Kind.SCHEMA_DEFINITION,
+  );
+  const defaults: [string, string][] = hasSchemaDefinition
+    ? []
+    : [
+        ['mutation', 'Mutation'],
+        ['subscription', 'Subscription'],
+      ];
+  // The query root always exists, since the federation fields are added to it.
+  return new Set(
+    new Map([['query', 'Query'], ...defaults, ...declaredRoots]).values(),
+  );
+}
+
 /**
  * Object types the router may resolve through `_entities`: those carrying a
  * `@key`, plus those implementing an interface that carries one.
@@ -371,10 +392,17 @@ function buildSubgraph(inputDocument: DocumentNode): Subgraph {
     ? linkedDirectiveName(link.imports, link.namespace, 'key')
     : 'key';
 
-  const synthesizedDefinitions = synthesizeMissingDefinitions(userDocument);
   const declaredRoots = declaredRootTypes(userDocument);
   const queryRootName = declaredRoots.get('query') ?? 'Query';
   const entityTypeNames = findEntityTypeNames(userDocument, keyDirectiveName);
+
+  const synthesizedDefinitions = synthesizeMissingDefinitions(userDocument);
+  const rootTypeNames = findRootTypeNames(userDocument, declaredRoots);
+  const publishedSynthesizedDefinitions = synthesizedDefinitions.filter(
+    (definition) =>
+      definition.kind === Kind.SCALAR_TYPE_DEFINITION ||
+      rootTypeNames.has(definition.name.value),
+  );
 
   const machineryDefinitions = federationMachinery({
     queryRootName,
@@ -408,21 +436,32 @@ function buildSubgraph(inputDocument: DocumentNode): Subgraph {
   };
 
   // Federation 2 composition reads a subgraph's `@link`s to interpret it, so the
-  // whole assembled document is published. Federation 1 composition predates
+  // specification definitions are published too. Federation 1 composition predates
   // `@link` and fails if a subgraph declares the federation directives itself,
   // so those are held back for it. A connectors subgraph also leaves out the
   // `_service` / `_entities` machinery: composition requires every field of it
   // to be resolved by a connector and rejects unions such as `_Entity`.
+  //
+  // Synthesized definitions are left out, except for root types and scalars.
+  // Publishing them would make this subgraph appear to define types it only
+  // extends, which hides composition's error for a type that no subgraph defines.
+  // Composition does not require a definition for root types, but graphql-js does
+  // to build the SDL. A scalar has no contents to be missing, so an empty
+  // definition is a complete one.
+  const publishedDefinitions = [
+    ...userDocument.definitions,
+    ...publishedSynthesizedDefinitions,
+  ];
   const serviceSdl = () =>
     printDefinitions(
       isFederation2
-        ? connectLink
-          ? document.definitions.filter(
-              (definition) => !machineryDefinitions.includes(definition),
-            )
-          : document.definitions
+        ? [
+            ...publishedDefinitions,
+            ...injectedSpecDefinitions,
+            ...(connectLink ? [] : machineryDefinitions),
+          ]
         : withoutFederationElements(
-            [...userDocument.definitions, ...synthesizedDefinitions],
+            publishedDefinitions,
             federationElementNames,
           ),
     );

@@ -1,4 +1,10 @@
-import { GraphQLObjectType, GraphQLUnionType, graphql, parse } from 'graphql';
+import {
+  GraphQLObjectType,
+  GraphQLUnionType,
+  buildSchema,
+  graphql,
+  parse,
+} from 'graphql';
 import gql from 'graphql-tag';
 import { buildSubgraphSchema } from '../buildSubgraphSchema';
 import {
@@ -557,6 +563,99 @@ describe('Federation 1', () => {
     expect(sdl).not.toMatch(/scalar _FieldSet/);
     expect(sdl).not.toMatch(/_Entity/);
     expect(sdl).toMatch(/type Product @key\(fields: "id"\)/);
+  });
+});
+
+describe('types that are only extended', () => {
+  const extensions = `
+    extend type Query { items: [Item] }
+    extend type Item @key(fields: "id") { id: ID! kind: Kind }
+    extend interface Node { id: ID! }
+    extend union Result = Item
+    extend enum Kind { A }
+    extend input Filter { kind: Kind }
+  `;
+
+  it.each([
+    ['Federation 1', extensions],
+    ['Federation 2', `${fed2()} ${extensions}`],
+    [
+      'connectors',
+      `${fed2('v2.12')}
+      extend schema @link(url: "https://specs.apollo.dev/connect/v0.3", import: ["@connect"])
+      ${extensions}`,
+    ],
+  ])(
+    'are not given a definition in _service { sdl } (%s)',
+    async (_name, sdl) => {
+      const schema = buildSubgraphSchema(parse(sdl));
+      expect(schema.getType('Item')).toBeInstanceOf(GraphQLObjectType);
+
+      const published = await serviceSdl(schema);
+      for (const name of ['Item', 'Node', 'Result', 'Kind', 'Filter']) {
+        expect(published).toMatch(new RegExp(`^extend \\w+ ${name}\\b`, 'm'));
+        expect(published).not.toMatch(new RegExp(`^\\w+ ${name}\\b`, 'm'));
+      }
+    },
+  );
+
+  describe.each([
+    ['Federation 1', ''],
+    ['Federation 2', fed2()],
+    [
+      'connectors',
+      `${fed2('v2.12')}
+      extend schema @link(url: "https://specs.apollo.dev/connect/v0.3", import: ["@connect"])`,
+    ],
+  ])('and are root types or scalars (%s)', (_name, links) => {
+    it.each([
+      ['Query', 'extend type Query { a: Int }'],
+      ['Mutation', 'type Query { a: Int } extend type Mutation { b: Int }'],
+      [
+        'Subscription',
+        'type Query { a: Int } extend type Subscription { b: Int }',
+      ],
+      ['Root', 'schema { query: Root } extend type Root { a: Int }'],
+      [
+        'Date',
+        'type Query { a: Date } extend scalar Date @specifiedBy(url: "https://example.com/date")',
+      ],
+      [
+        'Changes',
+        'extend schema { mutation: Changes } type Query { a: Int } extend type Changes { b: Int }',
+      ],
+    ])('define %s in _service { sdl }', async (name, typeDefs) => {
+      const schema = buildSubgraphSchema(parse(`${links} ${typeDefs}`));
+
+      const published = await serviceSdl(schema);
+      expect(published).toMatch(new RegExp(`^(type|scalar) ${name}$`, 'm'));
+      expect(() => buildSchema(published)).not.toThrow();
+    });
+  });
+
+  it('are not root types when the schema definition leaves them out', async () => {
+    const schema = buildSubgraphSchema(
+      parse(`
+        schema { query: Query }
+        type Query { a: Int }
+        extend type Mutation { b: Int }
+      `),
+    );
+
+    expect(await serviceSdl(schema)).not.toMatch(/^type Mutation\b/m);
+  });
+
+  it('keep an empty definition the schema wrote itself', async () => {
+    const schema = buildSubgraphSchema(
+      parse(`
+        ${fed2()}
+        type Query { item: Item }
+        type Item
+        extend type Item @key(fields: "id") { id: ID! }
+      `),
+    );
+
+    expect(await serviceSdl(schema)).toMatch(/^type Item$/m);
   });
 });
 
