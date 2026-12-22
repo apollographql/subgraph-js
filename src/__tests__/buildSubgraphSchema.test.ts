@@ -560,6 +560,62 @@ describe('Federation 1', () => {
   });
 });
 
+describe('types that are only extended', () => {
+  const extensions = `
+    extend type Query { items: [Item] }
+    extend type Item @key(fields: "id") { id: ID! kind: Kind }
+    extend interface Node { id: ID! }
+    extend union Result = Item
+    extend enum Kind { A }
+    extend input Filter { kind: Kind }
+    extend scalar Date @specifiedBy(url: "https://example.com/date")
+  `;
+
+  it.each([
+    ['Federation 1', extensions],
+    ['Federation 2', `${fed2()} ${extensions}`],
+    [
+      'connectors',
+      `${fed2('v2.12')}
+      extend schema @link(url: "https://specs.apollo.dev/connect/v0.3", import: ["@connect"])
+      ${extensions}`,
+    ],
+  ])(
+    'are not given a definition in _service { sdl } (%s)',
+    async (_name, sdl) => {
+      const schema = buildSubgraphSchema(parse(sdl));
+      expect(schema.getType('Item')).toBeInstanceOf(GraphQLObjectType);
+
+      const published = await serviceSdl(schema);
+      for (const name of [
+        'Query',
+        'Item',
+        'Node',
+        'Result',
+        'Kind',
+        'Filter',
+        'Date',
+      ]) {
+        expect(published).toMatch(new RegExp(`^extend \\w+ ${name}\\b`, 'm'));
+        expect(published).not.toMatch(new RegExp(`^\\w+ ${name}\\b`, 'm'));
+      }
+    },
+  );
+
+  it('keep an empty definition the schema wrote itself', async () => {
+    const schema = buildSubgraphSchema(
+      parse(`
+        ${fed2()}
+        type Query { item: Item }
+        type Item
+        extend type Item @key(fields: "id") { id: ID! }
+      `),
+    );
+
+    expect(await serviceSdl(schema)).toMatch(/^type Item$/m);
+  });
+});
+
 describe('validation', () => {
   it('reports an unknown type', () => {
     expect(() =>

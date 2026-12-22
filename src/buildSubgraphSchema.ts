@@ -408,24 +408,30 @@ function buildSubgraph(inputDocument: DocumentNode): Subgraph {
   };
 
   // Federation 2 composition reads a subgraph's `@link`s to interpret it, so the
-  // whole assembled document is published. Federation 1 composition predates
+  // specification definitions are published too. Federation 1 composition predates
   // `@link` and fails if a subgraph declares the federation directives itself,
   // so those are held back for it. A connectors subgraph also leaves out the
   // `_service` / `_entities` machinery: composition requires every field of it
   // to be resolved by a connector and rejects unions such as `_Entity`.
-  const serviceSdl = () =>
-    printDefinitions(
-      isFederation2
-        ? connectLink
-          ? document.definitions.filter(
-              (definition) => !machineryDefinitions.includes(definition),
-            )
-          : document.definitions
-        : withoutFederationElements(
-            [...userDocument.definitions, ...synthesizedDefinitions],
-            federationElementNames,
-          ),
-    );
+  //
+  // Synthesized definitions are always left out. Publishing them would make this
+  // subgraph appear to define types it only extends, which hides composition's
+  // error for a type that no subgraph defines.
+  const serviceSdl = () => {
+    if (!isFederation2) {
+      return printDefinitions(
+        withoutFederationElements(
+          userDocument.definitions,
+          federationElementNames,
+        ),
+      );
+    }
+    return printDefinitions([
+      ...userDocument.definitions,
+      ...injectedSpecDefinitions,
+      ...(connectLink ? [] : machineryDefinitions),
+    ]);
+  };
 
   return {
     document,
