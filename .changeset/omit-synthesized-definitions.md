@@ -7,3 +7,5 @@ Leave the empty definitions synthesized for types that are only extended out of 
 This made composition fail for some valid Federation 1 subgraphs, with `INVALID_FIELD_SHARING` on composition 2.14 and earlier, or `There can be only one type named ...` on Federation 1 composition.
 
 It also hid composition's `EXTENSION_WITH_NO_BASE` error. If no subgraph defines a type that your subgraphs extend, composition will report that error again, as it did before 2.15.0. To fix it, define the type in one of the subgraphs.
+
+Root types are the exception. A subgraph that only has `extend type Query`, `extend type Mutation` or `extend type Subscription` still publishes an empty definition for it, so that graphql-js can build the SDL. This does not affect composition.

@@ -600,21 +600,47 @@ describe('types that are only extended', () => {
     },
   );
 
-  it.each([
-    ['Query', 'extend type Query { a: Int }'],
-    ['Root', 'schema { query: Root } extend type Root { a: Int }'],
-  ])(
-    'define the %s root with the federation fields',
-    async (rootName, typeDefs) => {
-      const schema = buildSubgraphSchema(parse(`${fed2()} ${typeDefs}`));
+  describe.each([
+    ['Federation 1', ''],
+    ['Federation 2', fed2()],
+    [
+      'connectors',
+      `${fed2('v2.12')}
+      extend schema @link(url: "https://specs.apollo.dev/connect/v0.3", import: ["@connect"])`,
+    ],
+  ])('and are root types (%s)', (_name, links) => {
+    it.each([
+      ['Query', 'extend type Query { a: Int }'],
+      ['Mutation', 'type Query { a: Int } extend type Mutation { b: Int }'],
+      [
+        'Subscription',
+        'type Query { a: Int } extend type Subscription { b: Int }',
+      ],
+      ['Root', 'schema { query: Root } extend type Root { a: Int }'],
+      [
+        'Changes',
+        'extend schema { mutation: Changes } type Query { a: Int } extend type Changes { b: Int }',
+      ],
+    ])('define %s in _service { sdl }', async (rootName, typeDefs) => {
+      const schema = buildSubgraphSchema(parse(`${links} ${typeDefs}`));
 
       const published = await serviceSdl(schema);
-      expect(published).toMatch(new RegExp(`^type ${rootName} \\{`, 'm'));
-      expect(
-        Object.keys(buildSchema(published).getQueryType()!.getFields()).sort(),
-      ).toEqual(['_service', 'a']);
-    },
-  );
+      expect(published).toMatch(new RegExp(`^type ${rootName}$`, 'm'));
+      expect(() => buildSchema(published)).not.toThrow();
+    });
+  });
+
+  it('are not root types when the schema definition leaves them out', async () => {
+    const schema = buildSubgraphSchema(
+      parse(`
+        schema { query: Query }
+        type Query { a: Int }
+        extend type Mutation { b: Int }
+      `),
+    );
+
+    expect(await serviceSdl(schema)).not.toMatch(/^type Mutation\b/m);
+  });
 
   it('keep an empty definition the schema wrote itself', async () => {
     const schema = buildSubgraphSchema(

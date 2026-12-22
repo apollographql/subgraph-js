@@ -155,6 +155,27 @@ function declaredRootTypes(document: DocumentNode): Map<string, string> {
   return roots;
 }
 
+/** Names of the root types, including the defaults graphql-js falls back to. */
+function findRootTypeNames(
+  document: DocumentNode,
+  declaredRoots: Map<string, string>,
+): Set<string> {
+  // graphql-js only falls back to the default names without a schema definition.
+  const hasSchemaDefinition = document.definitions.some(
+    (definition) => definition.kind === Kind.SCHEMA_DEFINITION,
+  );
+  const defaults: [string, string][] = hasSchemaDefinition
+    ? []
+    : [
+        ['mutation', 'Mutation'],
+        ['subscription', 'Subscription'],
+      ];
+  // The query root always exists, since the federation fields are added to it.
+  return new Set(
+    new Map([['query', 'Query'], ...defaults, ...declaredRoots]).values(),
+  );
+}
+
 /**
  * Object types the router may resolve through `_entities`: those carrying a
  * `@key`, plus those implementing an interface that carries one.
@@ -375,14 +396,17 @@ function buildSubgraph(inputDocument: DocumentNode): Subgraph {
   const queryRootName = declaredRoots.get('query') ?? 'Query';
   const entityTypeNames = findEntityTypeNames(userDocument, keyDirectiveName);
 
-  // The federation machinery defines the query root when the user does not.
-  const synthesizedDefinitions = synthesizeMissingDefinitions(
-    userDocument,
-  ).filter((definition) => definition.name.value !== queryRootName);
+  const synthesizedDefinitions = synthesizeMissingDefinitions(userDocument);
+  const rootTypeNames = findRootTypeNames(userDocument, declaredRoots);
+  const synthesizedRootDefinitions = synthesizedDefinitions.filter(
+    (definition) => rootTypeNames.has(definition.name.value),
+  );
 
   const machineryDefinitions = federationMachinery({
     queryRootName,
-    queryTypeIsDefined: definedTypes.has(queryRootName),
+    queryTypeIsDefined:
+      definedTypes.has(queryRootName) ||
+      synthesizedDefinitions.some((d) => d.name.value === queryRootName),
     // graphql-js reads roots only from the schema definition once one exists.
     addQueryRoot: declaredRoots.size > 0 && !declaredRoots.has('query'),
     entityTypeNames,
@@ -416,19 +440,24 @@ function buildSubgraph(inputDocument: DocumentNode): Subgraph {
   // `_service` / `_entities` machinery: composition requires every field of it
   // to be resolved by a connector and rejects unions such as `_Entity`.
   //
-  // Synthesized definitions are always left out. Publishing them would make this
-  // subgraph appear to define types it only extends, which hides composition's
-  // error for a type that no subgraph defines.
+  // Synthesized definitions are left out, except for root types. Publishing them
+  // would make this subgraph appear to define types it only extends, which hides
+  // composition's error for a type that no subgraph defines. Composition does not
+  // require a definition for root types, but graphql-js does to build the SDL.
+  const publishedDefinitions = [
+    ...userDocument.definitions,
+    ...synthesizedRootDefinitions,
+  ];
   const serviceSdl = () =>
     printDefinitions(
       isFederation2
         ? [
-            ...userDocument.definitions,
+            ...publishedDefinitions,
             ...injectedSpecDefinitions,
             ...(connectLink ? [] : machineryDefinitions),
           ]
         : withoutFederationElements(
-            userDocument.definitions,
+            publishedDefinitions,
             federationElementNames,
           ),
     );
