@@ -272,18 +272,22 @@ function federationMachinery({
   addQueryRoot,
   entityTypeNames,
   alreadyDefined,
+  isFederation2,
 }: {
   queryRootName: string;
   queryTypeIsDefined: boolean;
   addQueryRoot: boolean;
   entityTypeNames: string[];
   alreadyDefined: Set<string>;
+  isFederation2: boolean;
 }): DefinitionNode[] {
   const hasEntities = entityTypeNames.length > 0;
 
   const parts: string[] = [];
   if (!alreadyDefined.has(SERVICE_TYPE_NAME)) {
-    parts.push(`type ${SERVICE_TYPE_NAME} {\n  sdl: String\n}`);
+    // Federation 1 specified a nullable `sdl`.
+    const sdlType = isFederation2 ? 'String!' : 'String';
+    parts.push(`type ${SERVICE_TYPE_NAME} {\n  sdl: ${sdlType}\n}`);
   }
   if (hasEntities) {
     if (!alreadyDefined.has(ANY_TYPE_NAME)) {
@@ -413,6 +417,7 @@ function buildSubgraph(inputDocument: DocumentNode): Subgraph {
     addQueryRoot: declaredRoots.size > 0 && !declaredRoots.has('query'),
     entityTypeNames,
     alreadyDefined: definedTypes,
+    isFederation2,
   });
 
   const document: DocumentNode = {
