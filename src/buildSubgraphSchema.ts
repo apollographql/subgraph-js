@@ -16,6 +16,7 @@ import {
   validateSchema,
 } from 'graphql';
 import { GraphQLSchemaValidationError } from './errors';
+import { EntityKey, findEntityKeys } from './keys';
 import {
   CONNECT_NAMESPACE,
   LINK_NAMESPACE,
@@ -84,7 +85,12 @@ export function buildSubgraphSchema(
     addResolversToSchema(schema, {
       [subgraph.queryRootName]: {
         _entities: (_source, { representations }, context, info) =>
-          entitiesResolver({ representations, context, info }),
+          entitiesResolver({
+            representations,
+            entityKeys: subgraph.entityKeys,
+            context,
+            info,
+          }),
       },
       [ENTITY_TYPE_NAME]: {
         __resolveType(parent: { __typename: string }) {
@@ -114,6 +120,8 @@ interface Subgraph {
   serviceSdl: () => string;
   queryRootName: string;
   entityTypeNames: string[];
+  /** The keys of each entity and keyed interface, by type name. */
+  entityKeys: Map<string, EntityKey[]>;
   isFederation2: boolean;
 }
 
@@ -471,6 +479,7 @@ function buildSubgraph(inputDocument: DocumentNode): Subgraph {
     serviceSdl,
     queryRootName,
     entityTypeNames,
+    entityKeys: findEntityKeys(userDocument, keyDirectiveName),
     isFederation2,
   };
 }

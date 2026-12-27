@@ -18,6 +18,7 @@ import {
   isObjectType,
 } from 'graphql';
 import { maybeCacheControlFromInfo } from '@apollo/cache-control-types';
+import { EntityKey, hasSelectedFields } from './keys';
 import {
   ApolloGraphQLInterfaceTypeExtensions,
   ApolloGraphQLObjectTypeExtensions,
@@ -160,10 +161,12 @@ function definedResolveReference(
 
 export function entitiesResolver({
   representations,
+  entityKeys,
   context,
   info,
 }: {
   representations: any;
+  entityKeys: Map<string, EntityKey[]>;
   context: any;
   info: GraphQLResolveInfo;
 }) {
@@ -174,6 +177,21 @@ export function entitiesResolver({
     if (!type || !(isObjectType(type) || isInterfaceType(type))) {
       throw new Error(
         `The _entities resolver tried to load an entity for type "${__typename}", but no object or interface type of that name was found in the schema`,
+      );
+    }
+
+    const keys = entityKeys.get(__typename);
+    if (
+      keys &&
+      !keys.some(({ selectionSet }) =>
+        hasSelectedFields(reference, selectionSet),
+      )
+    ) {
+      // Returned rather than thrown, so that only this entity fails.
+      return new GraphQLError(
+        `The representation of type "${__typename}" must include all fields of at least one of its keys: ${keys
+          .map(({ fields }) => inspect(fields))
+          .join(', ')}`,
       );
     }
 
