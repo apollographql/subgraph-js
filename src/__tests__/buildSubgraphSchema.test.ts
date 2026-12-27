@@ -38,6 +38,16 @@ describe('federation machinery', () => {
     await expect(serviceSdl(schema)).resolves.toContain('type Query');
   });
 
+  it('declares _Service.sdl with the type its federation version specifies', () => {
+    const sdlType = (sdl: string) => {
+      const service = buildSubgraphSchema(parse(sdl)).getType('_Service');
+      return String((service as GraphQLObjectType).getFields()['sdl'].type);
+    };
+
+    expect(sdlType(`${fed2()} type Query { hello: String }`)).toBe('String!');
+    expect(sdlType('type Query { hello: String }')).toBe('String');
+  });
+
   it('creates a query root when the schema has none', () => {
     const schema = buildSubgraphSchema(
       parse(`${fed2()} type Product @key(fields: "id") { id: ID! }`),
