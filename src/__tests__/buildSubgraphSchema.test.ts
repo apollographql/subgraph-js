@@ -204,6 +204,129 @@ describe('entity resolution', () => {
     );
   });
 
+  it('errors for each representation without its key fields', async () => {
+    const __resolveReference = jest.fn((reference) => reference);
+    const schema = buildSubgraphSchema([
+      { typeDefs, resolvers: { Product: { __resolveReference } } },
+    ]);
+
+    const result = await graphql({
+      schema,
+      source: entitiesQuery,
+      variableValues: {
+        representations: [
+          { __typename: 'Product', id: '1' },
+          { __typename: 'Product', name: 'No id' },
+          { __typename: 'Product', id: '3' },
+        ],
+      },
+    });
+
+    expect(result.data).toEqual({
+      _entities: [{ id: '1', name: null }, null, { id: '3', name: null }],
+    });
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors?.[0].path).toEqual(['_entities', 1]);
+    expect(result.errors?.[0].message).toBe(
+      'The representation of type "Product" must include all fields of at least one of its keys: "id"',
+    );
+    expect(__resolveReference).toHaveBeenCalledTimes(2);
+  });
+
+  describe('key fields', () => {
+    async function errorCount(typeDefs: string, representation: object) {
+      const result = await graphql({
+        schema: buildSubgraphSchema(parse(typeDefs)),
+        source: `
+          query ($representations: [_Any!]!) {
+            _entities(representations: $representations) { __typename }
+          }
+        `,
+        variableValues: { representations: [representation] },
+      });
+      return result.errors?.length ?? 0;
+    }
+
+    it.each([
+      [{ sku: '1', brand: { id: '2' } }, 0],
+      [{ upc: '3' }, 0],
+      [{ upc: null }, 0],
+      [{ sku: '1' }, 1],
+      [{ sku: '1', brand: {} }, 1],
+      [{ sku: '1', brand: null }, 0],
+    ])('checks multiple and nested keys: %j', async (fields, errors) => {
+      const typeDefs = `
+        ${fed2()}
+        type Product @key(fields: "sku brand { id }") @key(fields: "upc") {
+          sku: ID!
+          brand: Brand
+          upc: ID
+        }
+        type Brand { id: ID! }
+      `;
+      await expect(
+        errorCount(typeDefs, { __typename: 'Product', ...fields }),
+      ).resolves.toBe(errors);
+    });
+
+    it.each([
+      [{ parts: [{ id: '1' }, { id: '2' }] }, 0],
+      [{ parts: [] }, 0],
+      [{ parts: [{ id: '1' }, {}] }, 1],
+    ])('checks every item of a list: %j', async (fields, errors) => {
+      const typeDefs = `
+        ${fed2()}
+        type Kit @key(fields: "parts { id }") { parts: [Part!]! }
+        type Part { id: ID! }
+      `;
+      await expect(
+        errorCount(typeDefs, { __typename: 'Kit', ...fields }),
+      ).resolves.toBe(errors);
+    });
+
+    it.each([
+      ['Book', { id: '1' }, 0],
+      ['Book', { isbn: '2' }, 0],
+      ['Book', { title: 'Dune' }, 1],
+    ])(
+      'uses the keys of %s and its interfaces: %j',
+      async (__typename, fields, errors) => {
+        const typeDefs = `
+          ${fed2()}
+          interface Media @key(fields: "id") { id: ID! }
+          type Book implements Media { id: ID! isbn: ID title: String }
+          extend type Book @key(fields: "isbn")
+        `;
+        await expect(
+          errorCount(typeDefs, { __typename, ...fields }),
+        ).resolves.toBe(errors);
+      },
+    );
+
+    it('follows a renamed @key', async () => {
+      const typeDefs = `
+        extend schema @link(
+          url: "https://specs.apollo.dev/federation/v2.9",
+          import: [{ name: "@key", as: "@primaryKey" }]
+        )
+        type Product @primaryKey(fields: "id") { id: ID! }
+      `;
+      await expect(
+        errorCount(typeDefs, { __typename: 'Product' }),
+      ).resolves.toBe(1);
+    });
+
+    it('leaves a field set that does not parse to composition', async () => {
+      const typeDefs = `
+        ${fed2()}
+        type Product @key(fields: "id {") { id: ID! }
+      `;
+      await expect(
+        errorCount(typeDefs, { __typename: 'Product' }),
+      ).resolves.toBe(0);
+    });
+  });
+
   it('resolves interface entities to their runtime type', async () => {
     const schema = buildSubgraphSchema([
       {
