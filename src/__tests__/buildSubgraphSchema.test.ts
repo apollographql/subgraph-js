@@ -109,6 +109,37 @@ describe('federation machinery', () => {
     ]);
   });
 
+  it('leaves types without a resolvable key out of _Entity', () => {
+    const schema = buildSubgraphSchema(
+      parse(`
+        ${fed2()}
+        type Query { review: Review }
+        type Review @key(fields: "id") { id: ID! author: User product: Product }
+        type User @key(fields: "email", resolvable: false) { email: ID! }
+        type Product @key(fields: "id") @key(fields: "sku", resolvable: false) { id: ID! sku: ID! }
+      `),
+    );
+
+    const entity = schema.getType('_Entity') as GraphQLUnionType;
+    expect(entity.getTypes().map((type) => type.name)).toEqual([
+      'Product',
+      'Review',
+    ]);
+  });
+
+  it('omits _entities when no key is resolvable', () => {
+    const schema = buildSubgraphSchema(
+      parse(`
+        ${fed2()}
+        type Query { user: User }
+        type User @key(fields: "email", resolvable: false) { email: ID! }
+      `),
+    );
+
+    expect(schema.getQueryType()!.getFields()['_entities']).toBeUndefined();
+    expect(schema.getType('_Entity')).toBeUndefined();
+  });
+
   it('treats implementations of a keyed interface as entities', () => {
     const schema = buildSubgraphSchema(
       parse(`
