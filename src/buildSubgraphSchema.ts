@@ -1,5 +1,6 @@
 import {
   DefinitionNode,
+  DirectiveNode,
   DocumentNode,
   GraphQLSchema,
   Kind,
@@ -126,12 +127,22 @@ const extensionKindToDefinitionKind = {
   [Kind.INPUT_OBJECT_TYPE_EXTENSION]: Kind.INPUT_OBJECT_TYPE_DEFINITION,
 } as const;
 
-function hasDirective(
-  node: { directives?: ReadonlyArray<{ name: { value: string } }> },
-  name: string,
+/** Whether a type has a `@key` that this subgraph can resolve. */
+function hasResolvableKey(
+  node: { directives?: ReadonlyArray<DirectiveNode> },
+  keyDirectiveName: string,
 ): boolean {
   return (
-    node.directives?.some((directive) => directive.name.value === name) ?? false
+    node.directives?.some(
+      (directive) =>
+        directive.name.value === keyDirectiveName &&
+        !directive.arguments?.some(
+          ({ name, value }) =>
+            name.value === 'resolvable' &&
+            value.kind === Kind.BOOLEAN &&
+            !value.value,
+        ),
+    ) ?? false
   );
 }
 
@@ -178,7 +189,7 @@ function findRootTypeNames(
 
 /**
  * Object types the router may resolve through `_entities`: those carrying a
- * `@key`, plus those implementing an interface that carries one.
+ * resolvable `@key`, plus those implementing an interface that carries one.
  */
 function findEntityTypeNames(
   document: DocumentNode,
@@ -192,14 +203,14 @@ function findEntityTypeNames(
     switch (definition.kind) {
       case Kind.INTERFACE_TYPE_DEFINITION:
       case Kind.INTERFACE_TYPE_EXTENSION:
-        if (hasDirective(definition, keyDirectiveName)) {
+        if (hasResolvableKey(definition, keyDirectiveName)) {
           keyedInterfaces.add(definition.name.value);
         }
         break;
       case Kind.OBJECT_TYPE_DEFINITION:
       case Kind.OBJECT_TYPE_EXTENSION:
         objects.push(definition);
-        if (hasDirective(definition, keyDirectiveName)) {
+        if (hasResolvableKey(definition, keyDirectiveName)) {
           entities.add(definition.name.value);
         }
         break;
